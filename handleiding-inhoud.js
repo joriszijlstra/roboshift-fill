@@ -57,9 +57,11 @@ window.RS_HANDLEIDING = {
       tekst: `<p>Het dashboard laat zien hoe het bijvullen gaat: hoe vol elke koeling nu is, hoeveel er is bijgevuld, de <b>bijvulscore</b> (hoe vaak een koeling leeg stond en hoe snel er werd bijgevuld) en wanneer het druk is.</p>
 <p>Kies bovenaan <b>Vandaag</b>, <b>Week</b> of <b>30 dagen</b>. Een dag loopt van 06:00 tot 06:00, zodat een late avond bij één dag hoort. Het weerblok voorspelt de drukte op basis van eerdere dagen met vergelijkbaar weer.</p>` },
 
-    { id: "analyse", icoon: "📈", titel: "Analyse van de verkoop", zoek: "analyse verkoop toppers stille dranken samen besteld koelruimte wijn",
+    { id: "analyse", icoon: "📈", titel: "Analyse van de verkoop", zoek: "analyse verkoop toppers stille dranken samen besteld koelruimte wijn lunch top 20 omzet extra kaas mayo supplement",
       tekst: `<p>Analyse rekent met de echte kassaverkopen (glazen, flesjes, shots). Kies <b>dag</b>, <b>week</b> of <b>maand</b>.</p>
 <ul><li><b>Toppers</b> en <b>Stille dranken</b>: wat goed en wat slecht verkoopt.</li>
+<li><b>Top 20 lunch</b>: alle lunchgerechten samen (standaard broodjes en warme lunch), op aantal en op omzet. Via <b>Afdelingen kiezen</b> bepaal je welke kassa-afdelingen lunch zijn. Gratis regels, zoals personeelsbroodjes, tellen niet mee.</li>
+<li><b>Extra's en bijbestellingen</b>: extra kaas, mayo, spek en andere extra's. Je ziet wat wel is aangeslagen en welke extra's in de periode helemaal niet zijn aangeslagen.</li>
 <li><b>Koelruimte tegen verkoop</b>: krijgt een drank genoeg plek in de koeling voor wat hij verkoopt?</li>
 <li><b>Vaak samen besteld</b>, <b>Per weekdag</b> en <b>Verkoop per uur</b>: wanneer en wat er gedronken wordt.</li></ul>` },
 

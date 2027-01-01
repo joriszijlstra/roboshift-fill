@@ -1,15 +1,16 @@
 /* Fill: tab Analyse. Slimme verkoopanalyses op de echte kassaverkopen (porties: glazen, flesjes, shots).
    Alle cijfers komen uit één databasefunctie: analyses(dagen). Gebruikt de globals uit app.js (sb, S, tab, esc, fmt, seg, barChart, WD). */
 let anaPeriod = "week", ana = null, anaSpace = null, anaBusy = false, anaFridge = "alle";
+let anaLunch = null, lunchEdit = false; // top 20 lunch (eten uit de kassa, op aantal en omzet)
 const anaOpen = new Set(); // koelingen waarvan alle dranken getoond worden
 const ANA_DAYS = { dag: 1, week: 7, maand: 30 };
 const WD_LONG = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"];
 
 async function loadAna() {
   if (anaBusy) return; anaBusy = true;
-  const [r, sp] = await Promise.all([sb.rpc("analyses", { p_days: ANA_DAYS[anaPeriod] }), sb.rpc("analyses_space", { p_days: ANA_DAYS[anaPeriod] })]);
+  const [r, sp, lu] = await Promise.all([sb.rpc("analyses", { p_days: ANA_DAYS[anaPeriod] }), sb.rpc("analyses_space", { p_days: ANA_DAYS[anaPeriod] }), sb.rpc("analyses_lunch", { p_days: ANA_DAYS[anaPeriod] })]);
   anaBusy = false;
-  ana = r.error ? { error: r.error.message } : r.data; anaSpace = sp.error ? null : sp.data;
+  ana = r.error ? { error: r.error.message } : r.data; anaSpace = sp.error ? null : sp.data; anaLunch = lu.error ? { error: lu.error.message } : lu.data;
   if (tab === "analyse") render();
 }
 // Elke minuut verversen zolang de tab open is
@@ -98,6 +99,17 @@ document.getElementById("view").addEventListener("click", async e => {
   if (d.anaperiod) { anaPeriod = d.anaperiod; ana = null; render(); }
   else if (d.anafridge) { anaFridge = d.anafridge; render(); }
   else if (d.anaopen) { anaOpen.add(d.anaopen); render(); }
+  else if (d.lunchedit) { lunchEdit = !lunchEdit; render(); }
+  else if (d.lunchdep !== undefined || d.extradep !== undefined) {
+    const k = d.lunchdep !== undefined ? "afdelingen" : "extra_afdelingen", dep = d.lunchdep ?? d.extradep, cur = new Set(anaLunch?.[k] || []);
+    cur.has(dep) ? cur.delete(dep) : cur.add(dep);
+    if (k === "afdelingen" && !cur.size) { showToast("Kies minstens één afdeling"); return; }
+    b.disabled = true;
+    const value = { afdelingen: anaLunch.afdelingen, extra_afdelingen: anaLunch.extra_afdelingen, [k]: [...cur] };
+    const { error } = await sb.from("settings").upsert({ key: "analyse_lunch", value });
+    if (error) { showToast("Opslaan mislukt: " + error.message); b.disabled = false; return; }
+    anaLunch[k] = [...cur]; render(); loadAna();
+  }
   else if (d.anapar) {
     const [fid, pid, v] = d.anapar.split("|"), it = S.fridges.find(f => f.id === fid)?.items[pid], par = +v; if (!it) return;
     b.disabled = true; it.par = par; it.cur = Math.min(it.cur, par);
@@ -107,6 +119,53 @@ document.getElementById("view").addEventListener("click", async e => {
     showToast(`${pname(pid)}: vol is nu ${par}`); render();
   }
 });
+
+// ---------- Top 20 lunch ----------
+// Alle lunchgerechten samen (standaard de kassa-afdelingen BROODJES en WARME LUNCH, instelbaar), gerangschikt op aantal én op omzet.
+// Bron: de kassaregels met bedrag (gedeeld met Pass). Gratis regels (bv. personeelsbroodjes, omzet 0) tellen niet mee.
+const eur = n => "€ " + Math.round(n).toLocaleString("nl-NL");
+function lunchPanel() {
+  const L = anaLunch;
+  const headL = `<div class="p-head"><h3>Top 20 lunch</h3><span class="p-sub">${L && !L.error ? esc((L.afdelingen || []).map(x => x.trim().toLowerCase()).join(" + ")) + " · " : ""}<button class="linkbtn" data-lunchedit="1" aria-expanded="${lunchEdit}">${lunchEdit ? "Klaar" : "Afdelingen kiezen"}</button></span></div>`;
+  if (!L) return `<section class="panel full">${headL}<p class="note">Laden…</p></section>`;
+  if (L.error) return `<section class="panel full">${headL}<p class="note">Kon de lunchcijfers niet laden: ${esc(L.error)}</p></section>`;
+  const on = new Set(L.afdelingen || []);
+  const xon = new Set(L.extra_afdelingen || []);
+  const edit = lunchEdit ? `<div class="lu-deps"><p class="p-sub">Tik de kassa-afdelingen aan die samen de lunch vormen.</p>${(L.alle || []).map(dp => `<button class="btn sm" data-lunchdep="${esc(dp)}" aria-pressed="${on.has(dp)}">${esc(dp.trim())}</button>`).join("")}</div>
+    <div class="lu-deps"><p class="p-sub">Afdelingen met extra's en bijbestellingen (artikelen die met "extra" of "met" beginnen tellen altijd mee).</p>${(L.alle || []).map(dp => `<button class="btn sm" data-extradep="${esc(dp)}" aria-pressed="${xon.has(dp)}">${esc(dp.trim())}</button>`).join("")}</div>` : "";
+  const items = (L.items || []).filter(x => +x.o > 0 && +x.q > 0), totQ = items.reduce((a, x) => a + +x.q, 0), totO = items.reduce((a, x) => a + +x.o, 0);
+  if (!items.length) return `<section class="panel full">${headL}${edit}<p class="note">Nog geen lunch verkocht in deze periode.</p></section>`;
+  const canCmp = +L.prev_days > 0;
+  const trend = (v, was) => { if (!canCmp) return ""; was = was / L.prev_days * L.cur_days; if (!was) return `<span class="ana-tr new">nieuw</span>`; const d = (v - was) / was * 100; return Math.abs(d) < 10 ? `<span class="ana-tr">=</span>` : `<span class="ana-tr ${d > 0 ? "up" : "down"}">${d > 0 ? "▲" : "▼"}${Math.abs(d).toFixed(0)}%</span>`; };
+  const list = (key, prev, show, tot, unit) => {
+    const rows = [...items].sort((a, b) => b[key] - a[key] || b.q - a.q).slice(0, 20), max = Math.max(1, ...rows.map(x => +x[key]));
+    return `<ol class="ana-top">${rows.map((x, i) => `<li data-tip="${esc(x.name)} · ${fmt(x.q)}× verkocht, ${eur(x.o)} omzet (${pct(x[key], tot)}% van de lunch${unit})"><span class="rk num">${i + 1}</span><div class="ana-tn"><div class="hb-top"><span>${esc(x.name)}</span><span><b class="num">${show(x)}</b> ${trend(+x[key], +x[prev])}</span></div><div class="hb-track"><i style="width:${(x[key] / max * 100).toFixed(1)}%"></i></div></div></li>`).join("")}</ol>`;
+  };
+  return `<section class="panel full">${headL}${edit}
+    <p class="p-sub">${fmt(totQ)} lunchgerechten, samen ${eur(totO)} omzet (kassabedrag)${canCmp ? ", met trend tegenover de vorige periode" : ""}.</p>
+    <div class="lu-cols"><div><h4>Op aantal</h4>${list("q", "pq", x => fmt(x.q) + "×", totQ, "")}</div>
+    <div><h4>Op omzet</h4>${list("o", "po", x => eur(x.o), totO, "omzet")}</div></div></section>`;
+}
+
+// Extra's en bijbestellingen (extra kaas, extra mayo, portie spek...): kleine bedragen die makkelijk vergeten worden aan te slaan.
+// Laat zien wat er wél is aangeslagen (aantal en omzet) en welke extra's in deze periode helemaal niet zijn aangeslagen.
+function extrasPanel() {
+  const L = anaLunch; if (!L || L.error || !(L.extras || []).length) return "";
+  const lunchQ = (L.items || []).filter(x => +x.o > 0).reduce((a, x) => a + +x.q, 0);
+  const sold = L.extras.filter(x => +x.q > 0 && +x.o > 0), none = L.extras.filter(x => +x.q <= 0).sort((a, b) => b.prijs - a.prijs);
+  const q = sold.reduce((a, x) => a + +x.q, 0), o = sold.reduce((a, x) => a + +x.o, 0), pq = L.extras.reduce((a, x) => a + +x.pq, 0);
+  const per = lunchQ ? q / lunchQ * 100 : 0, eur2 = n => "€ " + (+n).toFixed(2).replace(".", ",");
+  const rows = sold.sort((a, b) => b.q - a.q || b.o - a.o).slice(0, 20), max = Math.max(1, ...rows.map(x => +x.q));
+  return `<section class="panel full"><div class="p-head"><h3>Extra's en bijbestellingen</h3><span class="p-sub">makkelijk extra omzet, makkelijk vergeten</span></div>
+    <div class="kpis lu-kpis">
+      <div class="kpi"><div class="k-lbl">Aangeslagen</div><div class="k-big num">${fmt(q)}</div><div class="k-foot">${+L.prev_days > 0 ? `vorige periode ${fmt(pq)}` : "extra's in deze periode"}</div></div>
+      <div class="kpi"><div class="k-lbl">Omzet extra's</div><div class="k-big num">${eur(o)}</div><div class="k-foot">kassabedrag</div></div>
+      <div class="kpi"><div class="k-lbl">Per 100 lunchgerechten</div><div class="k-big num">${per.toFixed(1).replace(".", ",")}</div><div class="k-foot">extra's aangeslagen op ${fmt(lunchQ)} lunchgerechten</div></div>
+    </div>
+    <div class="lu-cols"><div><h4>Wel aangeslagen</h4>${rows.length ? `<ol class="ana-top">${rows.map((x, i) => `<li data-tip="${esc(x.name)} · ${fmt(x.q)}× à ${eur2(x.prijs)}"><span class="rk num">${i + 1}</span><div class="ana-tn"><div class="hb-top"><span>${esc(x.name)}</span><span><b class="num">${fmt(x.q)}×</b> <span class="ana-tr">${eur2(x.o)}</span></span></div><div class="hb-track"><i style="width:${(x.q / max * 100).toFixed(1)}%"></i></div></div></li>`).join("")}</ol>` : `<p class="note">In deze periode is geen enkele extra aangeslagen.</p>`}</div>
+    <div><h4>Niet aangeslagen in deze periode</h4>${none.length ? `<ul class="ana-still lu-none">${none.map(x => `<li><span>${esc(x.name)}</span><small>${eur2(x.prijs)} · ${x.last ? "laatst " + ago(x.last) : "nooit"}</small></li>`).join("")}</ul>
+      <p class="p-sub">Wordt er wel extra kaas, mayo of spek geserveerd maar niet aangeslagen? Dan mist die omzet. Bespreek het met de bediening, of zet de extra's bovenaan in de kassa.</p>` : `<p class="note">Alle extra's zijn deze periode minstens één keer aangeslagen.</p>`}</div></div></section>`;
+}
 
 function viewAnalyse() {
   const label = { dag: "Vandaag", week: "Afgelopen 7 dagen", maand: "Afgelopen 30 dagen" }[anaPeriod];
@@ -118,7 +177,7 @@ function viewAnalyse() {
   const start = new Date(a.start + "T12:00:00").toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short" });
   const young = +a.data_days < 14 ? `<div class="ana-young"><b>Nog jong:</b> er is ${a.data_days} ${+a.data_days === 1 ? "dag" : "dagen"} kassadata (sinds ${start}). Vergelijkingen en weekpatronen worden elke dag betrouwbaarder.</div>` : "";
   const prods = (a.products || []).filter(p => +p.q > 0 && S.products[p.id]).sort((x, y) => y.q - x.q);
-  if (!tot) return `<div class="dash">${head}${young}<p class="note">${anaPeriod === "dag" ? "Vandaag is er nog niets verkocht." : "Nog geen verkopen in deze periode."}</p></div>`;
+  if (!tot) return `<div class="dash">${head}${young}<p class="note">${anaPeriod === "dag" ? "Vandaag is er nog niets verkocht." : "Nog geen verkopen in deze periode."}</p><div class="dgrid">${lunchPanel()}${extrasPanel()}</div></div>`;
 
   // Kerncijfers
   const perDay = d => d ? (+a.prev / d) : 0, curAvg = tot / Math.max(1, +a.cur_days), prevAvg = perDay(+a.prev_days);
@@ -167,5 +226,5 @@ function viewAnalyse() {
     ${still.length ? `<ul class="ana-still">${still.map(p => `<li><span>${esc(pname(p.id))}</span><small>${esc(fridgeOf(p.id)?.name || "")} · ${p.last ? "laatst " + ago(p.last) : "nog niet verkocht sinds " + start}</small></li>`).join("")}</ul>
       <p class="p-sub">Blijft een drank lang stil? Zet hem minder vol of haal hem van het scherm onder Instellingen &gt; Dranken. Dat scheelt koelruimte en sjouwen.</p>` : `<p class="note">Alles op het scherm is in deze periode verkocht.</p>`}</section>`;
 
-  return `<div class="dash ana">${head}${young}${kpis}${insights}${spacePanel()}<div class="dgrid">${hourPanel}${top}${wdPanel}${mix}${pairPanel}${stillPanel}</div></div>`;
+  return `<div class="dash ana">${head}${young}${kpis}${insights}${spacePanel()}<div class="dgrid">${hourPanel}${top}${wdPanel}${mix}${pairPanel}${lunchPanel()}${extrasPanel()}${stillPanel}</div></div>`;
 }
