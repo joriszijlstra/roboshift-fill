@@ -591,3 +591,14 @@ label.r-name { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 h1.rs-h1 { margin: 0; font-size: inherit; line-height: 1; letter-spacing: 0; }
 .brand { gap: 14px; }
 .rs-login { --rs-scale: 19px; margin-bottom: 6px; }
+
+/* Top 20 lunch: twee lijsten naast elkaar (aantal en omzet) */
+.linkbtn { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 600; text-decoration: underline; }
+.lu-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; margin-top: 10px; }
+.lu-cols h4 { margin: 0 0 8px; font-family: var(--font-display); font-weight: 600; font-size: 1rem; color: var(--muted); }
+.lu-deps { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
+.lu-deps .p-sub { flex-basis: 100%; margin: 0 0 2px; }
+@media (max-width: 700px) { .lu-cols { grid-template-columns: minmax(0, 1fr); } }
+.lu-kpis { margin-top: 10px; }
+.lu-kpis .kpi { padding: 12px 14px; }
+.lu-none { grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); margin-bottom: 8px; }
